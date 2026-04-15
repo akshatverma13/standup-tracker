@@ -1,0 +1,708 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Standup Tracker — Daily Team Updates</title>
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>📋</text></svg>">
+<link href="https://fonts.googleapis.com/css2?family=DM+Sans:opsz,wght@9..40,300;9..40,400;9..40,500;9..40,600;9..40,700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+<script src="https://cdnjs.cloudflare.com/ajax/libs/react/18.2.0/umd/react.production.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/react-dom/18.2.0/umd/react-dom.production.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/babel-standalone/7.23.9/babel.min.js"></script>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body { font-family: 'DM Sans', -apple-system, BlinkMacSystemFont, sans-serif; background: #F7F8FC; color: #1A1D2E; }
+  @keyframes fadeIn { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: translateY(0); } }
+  @keyframes slideIn { from { opacity: 0; transform: translateX(-10px); } to { opacity: 1; transform: translateX(0); } }
+  @keyframes pulse { 0%,100% { transform: scale(1); } 50% { transform: scale(1.05); } }
+  .fade-in { animation: fadeIn 0.3s ease; }
+  .slide-in { animation: slideIn 0.3s ease; }
+  textarea:focus, input:focus, select:focus { outline: none; border-color: #6366F1 !important; box-shadow: 0 0 0 3px rgba(99,102,241,0.12); }
+  button { font-family: inherit; }
+  button:active { transform: scale(0.97); }
+  ::-webkit-scrollbar { width: 6px; }
+  ::-webkit-scrollbar-track { background: transparent; }
+  ::-webkit-scrollbar-thumb { background: #CBD5E1; border-radius: 3px; }
+  .toast { position: fixed; bottom: 24px; right: 24px; background: #0F172A; color: #fff; padding: 14px 24px; border-radius: 12px; font-size: 14px; font-weight: 500; z-index: 1000; animation: fadeIn 0.3s ease; box-shadow: 0 8px 30px rgba(0,0,0,0.2); }
+</style>
+</head>
+<body>
+<div id="root"></div>
+
+<script type="text/babel">
+const { useState, useEffect, useCallback, useRef, useMemo } = React;
+
+/* ══════════════════════════════════════════════════════
+   CONSTANTS
+   ══════════════════════════════════════════════════════ */
+const DEFAULT_MEMBERS = ["Aditya Gore", "Fahad", "Nadge Sachin", "Raman Mishra", "Vikash Kumar"];
+const STATUSES = ["Open", "In Progress", "Blocked", "Done"];
+const SM = {
+  "Open":        { icon: "🆕", color: "#6366F1", bg: "#EEF2FF", border: "#C7D2FE", label: "Open" },
+  "In Progress": { icon: "🔄", color: "#EA580C", bg: "#FFF7ED", border: "#FDBA74", label: "In Progress" },
+  "Blocked":     { icon: "⛔", color: "#DC2626", bg: "#FEF2F2", border: "#FCA5A5", label: "Blocked" },
+  "Done":        { icon: "✅", color: "#16A34A", bg: "#F0FDF4", border: "#86EFAC", label: "Done" },
+};
+
+/* ── Helpers ── */
+const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2,8);
+const toISO = () => new Date().toISOString().split("T")[0];
+const fmtDate = (d) => new Date(d+"T00:00:00").toLocaleDateString("en-GB",{day:"2-digit",month:"short",year:"numeric"});
+const fmtTime = () => new Date().toLocaleTimeString("en-US",{hour:"2-digit",minute:"2-digit"});
+const daysAge = (a,b) => Math.floor((new Date(b)-new Date(a))/86400000);
+const shortLink = (url) => { try { const m=url.match(/task\/view\/(\d+)/); return m?`#${m[1]}`:"🔗"; } catch { return "🔗"; }};
+
+/* ══════════════════════════════════════════════════════
+   MOCK DATA — Yesterday (14 April 2026)
+   ══════════════════════════════════════════════════════ */
+const MOCK_DATA = [
+  {
+    id: "mock001", title: "Sattva VAPT task", owner: "Aditya Gore",
+    link: "", status: "In Progress", blocker: "", nextSteps: "",
+    notes: "Security vulnerability assessment and penetration testing",
+    createdDate: "2026-04-14", lastUpdated: "2026-04-14",
+    history: [{ date: "2026-04-14", time: "10:35 AM", action: "Created", status: "Open" }, { date: "2026-04-14", time: "10:36 AM", action: "Open → In Progress", status: "In Progress" }]
+  },
+  {
+    id: "mock002", title: "AKDN Indicator Task", owner: "Aditya Gore",
+    link: "", status: "Open", blocker: "", nextSteps: "",
+    notes: "Setup indicators for AKDN project",
+    createdDate: "2026-04-14", lastUpdated: "2026-04-14",
+    history: [{ date: "2026-04-14", time: "10:36 AM", action: "Created", status: "Open" }]
+  },
+  {
+    id: "mock003", title: "[HDFC] Unable to bulk upload data due to Invalid Tech ID error", owner: "Fahad",
+    link: "https://dhwaniris.bitrix24.in/workgroups/group/519/tasks/task/view/57259/",
+    status: "In Progress", blocker: "", nextSteps: "",
+    notes: "Client reported bulk upload failing with Tech ID validation error",
+    createdDate: "2026-04-14", lastUpdated: "2026-04-14",
+    history: [{ date: "2026-04-14", time: "10:38 AM", action: "Created", status: "Open" }, { date: "2026-04-14", time: "10:38 AM", action: "Open → In Progress", status: "In Progress" }]
+  },
+  {
+    id: "mock004", title: "Raintree Nuo - Error 'Extra Data' While Uploading/Migrating Mform Data", owner: "Fahad",
+    link: "https://dhwaniris.bitrix24.in/workgroups/group/521/tasks/task/view/57279/",
+    status: "In Progress", blocker: "", nextSteps: "",
+    notes: "Migration from old Mform version throwing Extra Data error",
+    createdDate: "2026-04-14", lastUpdated: "2026-04-14",
+    history: [{ date: "2026-04-14", time: "10:39 AM", action: "Created", status: "Open" }, { date: "2026-04-14", time: "10:39 AM", action: "Open → In Progress", status: "In Progress" }]
+  },
+  {
+    id: "mock005", title: "Share findings in ticket and Tag Sunchay Singhal", owner: "Nadge Sachin",
+    link: "https://dhwaniris.bitrix24.in/workgroups/group/521/tasks/task/view/57237/",
+    status: "Open", blocker: "", nextSteps: "",
+    notes: "Investigation findings need to be documented in ticket",
+    createdDate: "2026-04-14", lastUpdated: "2026-04-14",
+    history: [{ date: "2026-04-14", time: "10:40 AM", action: "Created", status: "Open" }]
+  },
+  {
+    id: "mock006", title: "[Vedanta] Bulk Approval API is not working", owner: "Nadge Sachin",
+    link: "https://dhwaniris.bitrix24.in/workgroups/group/521/tasks/task/view/57103/",
+    status: "In Progress", blocker: "", nextSteps: "",
+    notes: "API returning 500 on bulk approve action",
+    createdDate: "2026-04-14", lastUpdated: "2026-04-14",
+    history: [{ date: "2026-04-14", time: "10:41 AM", action: "Created", status: "Open" }, { date: "2026-04-14", time: "10:41 AM", action: "Open → In Progress", status: "In Progress" }]
+  },
+  {
+    id: "mock007", title: "Connect with Shrey sir for SNF Release - First Half", owner: "Raman Mishra",
+    link: "", status: "Open", blocker: "", nextSteps: "",
+    notes: "Coordinate SNF module release with Shrey",
+    createdDate: "2026-04-14", lastUpdated: "2026-04-14",
+    history: [{ date: "2026-04-14", time: "10:42 AM", action: "Created", status: "Open" }]
+  },
+  {
+    id: "mock008", title: "SD (Z-Score) Values not being fetched", owner: "Raman Mishra",
+    link: "https://dhwaniris.bitrix24.in/workgroups/group/519/tasks/task/view/57277/",
+    status: "In Progress", blocker: "", nextSteps: "",
+    notes: "Z-Score calculation returning null for some beneficiaries",
+    createdDate: "2026-04-14", lastUpdated: "2026-04-14",
+    history: [{ date: "2026-04-14", time: "10:43 AM", action: "Created", status: "Open" }, { date: "2026-04-14", time: "10:43 AM", action: "Open → In Progress", status: "In Progress" }]
+  },
+  {
+    id: "mock009", title: "[BFS] UAT to Dataset Prod Migration", owner: "Vikash Kumar",
+    link: "", status: "Open", blocker: "", nextSteps: "",
+    notes: "Migrate UAT datasets to production environment",
+    createdDate: "2026-04-14", lastUpdated: "2026-04-14",
+    history: [{ date: "2026-04-14", time: "10:44 AM", action: "Created", status: "Open" }]
+  },
+  {
+    id: "mock010", title: "[BFS] UAT to Prod Dashboard", owner: "Vikash Kumar",
+    link: "", status: "Open", blocker: "", nextSteps: "",
+    notes: "Deploy dashboard from UAT to production",
+    createdDate: "2026-04-14", lastUpdated: "2026-04-14",
+    history: [{ date: "2026-04-14", time: "10:44 AM", action: "Created", status: "Open" }]
+  },
+];
+
+/* ══════════════════════════════════════════════════════
+   SMART PARSER
+   ══════════════════════════════════════════════════════ */
+function parseMessyNotes(raw, knownMembers) {
+  const lines = raw.split("\n");
+  const results = [];
+  let currentOwner = null;
+  let currentTaskLines = [];
+
+  const flushTask = () => {
+    if (!currentOwner || currentTaskLines.length === 0) { currentTaskLines = []; return; }
+    const block = currentTaskLines.join(" ").trim();
+    if (!block) { currentTaskLines = []; return; }
+    const urlRx = /(https?:\/\/[^\s]+)/;
+    const urlMatch = block.match(urlRx);
+    const link = urlMatch ? urlMatch[1].replace(/[,;]+$/, "") : "";
+    let title = "";
+    if (link) {
+      const afterUrl = block.substring(block.indexOf(link) + link.length).trim();
+      title = afterUrl.replace(/^[\s\-–—:]+/, "").trim();
+      const beforeUrl = block.substring(0, block.indexOf(link)).replace(/^[\d.\-–—)\s]+/, "").trim();
+      if (!title && beforeUrl) title = beforeUrl;
+    } else {
+      title = block.replace(/^[\d.\-–—)\s]+/, "").trim();
+    }
+    if (title || link) results.push({ owner: currentOwner, title: title || shortLink(link), link, notes: "" });
+    currentTaskLines = [];
+  };
+
+  for (let i = 0; i < lines.length; i++) {
+    const trimmed = lines[i].trim();
+    if (!trimmed) { flushTask(); continue; }
+    if (/action\s*points/i.test(trimmed)) continue;
+    if (/^today\s/i.test(trimmed)) continue;
+
+    let foundMember = null;
+    let remainder = "";
+    for (const m of knownMembers) {
+      if (trimmed.toLowerCase().startsWith(m.toLowerCase())) {
+        foundMember = m;
+        remainder = trimmed.substring(m.length).trim().replace(/^[\-–—:\s]+/, "").trim();
+        break;
+      }
+    }
+    if (foundMember) {
+      flushTask(); currentOwner = foundMember;
+      if (remainder) { currentTaskLines = [remainder]; flushTask(); }
+      continue;
+    }
+
+    if (!currentOwner && !trimmed.match(/^[-\d]/) && !trimmed.includes("http") && trimmed.length < 40 && trimmed.split(" ").length >= 2 && trimmed.split(" ").length <= 4) {
+      flushTask(); currentOwner = trimmed;
+      if (!knownMembers.includes(trimmed)) knownMembers.push(trimmed);
+      continue;
+    }
+
+    const isNewTask = /^[\d]+[\.\-–)]+/.test(trimmed) || /^-\s/.test(trimmed) || /^https?:\/\//.test(trimmed) || /^\[/.test(trimmed);
+    if (isNewTask && currentOwner) {
+      flushTask();
+      currentTaskLines = [trimmed.replace(/^[\d]+[.\-–—)]+\s*/, "").trim()];
+    } else if (currentOwner) {
+      if (currentTaskLines.length > 0) currentTaskLines.push(trimmed);
+      else currentTaskLines = [trimmed];
+    }
+  }
+  flushTask();
+  return results;
+}
+
+/* ══════════════════════════════════════════════════════
+   STORAGE (localStorage for GitHub Pages)
+   ══════════════════════════════════════════════════════ */
+const storage = {
+  get: (key) => { try { const v = localStorage.getItem(key); return v ? JSON.parse(v) : null; } catch { return null; } },
+  set: (key, val) => { try { localStorage.setItem(key, JSON.stringify(val)); } catch {} },
+  clear: (key) => { try { localStorage.removeItem(key); } catch {} },
+};
+
+/* ══════════════════════════════════════════════════════
+   STYLES
+   ══════════════════════════════════════════════════════ */
+const inputSt = { border: "1px solid #E2E8F0", borderRadius: 10, padding: "10px 14px", fontSize: 14, background: "#fff", color: "#1A1D2E", fontFamily: "inherit", transition: "all 0.2s", width: "100%" };
+const btnSt = { borderRadius: 10, padding: "9px 18px", fontSize: 14, fontWeight: 500, cursor: "pointer", border: "none", fontFamily: "inherit", transition: "all 0.15s" };
+const btnPrimary = { ...btnSt, background: "#4338CA", color: "#fff" };
+const btnSecondary = { ...btnSt, background: "#F1F5F9", color: "#475569", border: "1px solid #E2E8F0" };
+const btnDanger = { ...btnSt, background: "#FEF2F2", color: "#DC2626", border: "1px solid #FECACA" };
+const btnSuccess = { ...btnSt, background: "#16A34A", color: "#fff" };
+const selectSt = { ...inputSt, cursor: "pointer", fontSize: 13, padding: "8px 12px", width: "auto" };
+const cardSt = (status) => ({
+  background: "#fff", borderRadius: 12, padding: "14px 18px", marginBottom: 8,
+  border: `1px solid ${SM[status].border}`, borderLeft: `4px solid ${SM[status].color}`,
+  transition: "all 0.2s ease", cursor: "pointer",
+});
+
+/* ══════════════════════════════════════════════════════
+   INLINE TASK FORM
+   ══════════════════════════════════════════════════════ */
+function TaskForm({ members, onSubmit, onCancel, initial, isEdit }) {
+  const [f, setF] = useState({
+    title: initial?.title || "", owner: initial?.owner || members[0],
+    link: initial?.link || "", notes: initial?.notes || "",
+    status: initial?.status || "Open", blocker: initial?.blocker || "",
+    nextSteps: initial?.nextSteps || "",
+  });
+  return (
+    <div style={{ background: "#fff", border: "2px solid #C7D2FE", borderRadius: 14, padding: 20, boxShadow: "0 4px 24px rgba(99,102,241,0.1)" }}>
+      <div style={{ fontSize: 15, fontWeight: 700, color: "#4338CA", marginBottom: 14 }}>{isEdit ? "✏️ Edit Task" : "🆕 New Task"}</div>
+      <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 10, marginBottom: 10 }}>
+        <input placeholder="Task title *" value={f.title} onChange={e => setF({...f, title: e.target.value})} style={inputSt} autoFocus />
+        <select value={f.owner} onChange={e => setF({...f, owner: e.target.value})} style={inputSt}>{members.map(m => <option key={m}>{m}</option>)}</select>
+      </div>
+      <input placeholder="Bitrix24 / ticket link (full URL)" value={f.link} onChange={e => setF({...f, link: e.target.value})} style={{...inputSt, marginBottom: 10, fontFamily: "'JetBrains Mono', monospace", fontSize: 12}} />
+      <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 10, marginBottom: 10 }}>
+        <input placeholder="Notes / instructions" value={f.notes} onChange={e => setF({...f, notes: e.target.value})} style={inputSt} />
+        <select value={f.status} onChange={e => setF({...f, status: e.target.value})} style={inputSt}>{STATUSES.map(s => <option key={s}>{s}</option>)}</select>
+      </div>
+      {f.status === "Blocked" && <input placeholder="What is the blocker?" value={f.blocker} onChange={e => setF({...f, blocker: e.target.value})} style={{...inputSt, marginBottom: 10, borderColor: "#FCA5A5"}} />}
+      {isEdit && <input placeholder="Next steps / update (appears in Teams message)" value={f.nextSteps} onChange={e => setF({...f, nextSteps: e.target.value})} style={{...inputSt, marginBottom: 10, borderColor: "#C7D2FE", background: "#EEF2FF"}} />}
+      <div style={{ display: "flex", gap: 8 }}>
+        <button onClick={() => { if (f.title.trim()) onSubmit(f); }} style={{...btnPrimary, opacity: f.title.trim() ? 1 : 0.5}}>{isEdit ? "Save Changes" : "Add Task"}</button>
+        <button onClick={onCancel} style={btnSecondary}>Cancel</button>
+      </div>
+    </div>
+  );
+}
+
+/* ══════════════════════════════════════════════════════
+   TASK CARD
+   ══════════════════════════════════════════════════════ */
+function TaskCard({ task, expanded, onToggle, editing, onEdit, onCancelEdit, onUpdate, onDelete, onStatusChange, members }) {
+  const sm = SM[task.status];
+  const age = daysAge(task.createdDate, toISO());
+
+  if (editing) return <div style={{marginBottom:8}}><TaskForm members={members} initial={task} onSubmit={onUpdate} onCancel={onCancelEdit} isEdit /></div>;
+
+  return (
+    <div className="slide-in" style={cardSt(task.status)} onClick={onToggle}
+      onMouseEnter={e => { e.currentTarget.style.boxShadow = "0 4px 20px rgba(0,0,0,0.06)"; e.currentTarget.style.transform = "translateY(-1px)"; }}
+      onMouseLeave={e => { e.currentTarget.style.boxShadow = "none"; e.currentTarget.style.transform = "none"; }}>
+      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: 10 }}>
+        <div style={{ flex: 1, minWidth: 0 }}>
+          <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap", marginBottom: 5 }}>
+            <span style={{ fontSize: 14, fontWeight: 600, color: "#1A1D2E" }}>{task.title}</span>
+            <span style={{ display: "inline-flex", alignItems: "center", gap: 4, padding: "2px 10px", borderRadius: 100, fontSize: 11, fontWeight: 600, background: sm.bg, color: sm.color, border: `1px solid ${sm.border}` }}>{sm.icon} {sm.label}</span>
+            {age > 3 && task.status !== "Done" && <span style={{ padding: "2px 7px", borderRadius: 100, fontSize: 10, fontWeight: 700, background: "#FEF3C7", color: "#92400E", border: "1px solid #FDE68A" }}>⏰ Day {age}</span>}
+          </div>
+          <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
+            {task.link && <a href={task.link} target="_blank" rel="noopener noreferrer" onClick={e => e.stopPropagation()} style={{ display: "inline-flex", alignItems: "center", gap: 3, padding: "2px 8px", borderRadius: 6, fontSize: 11, fontFamily: "'JetBrains Mono',monospace", background: "#EEF2FF", color: "#4338CA", textDecoration: "none", border: "1px solid #E0E7FF", transition: "all 0.15s" }} onMouseEnter={e=>{e.target.style.background="#4338CA";e.target.style.color="#fff"}} onMouseLeave={e=>{e.target.style.background="#EEF2FF";e.target.style.color="#4338CA"}}>🔗 {shortLink(task.link)}</a>}
+            <span style={{ fontSize: 11, color: "#94A3B8" }}>{fmtDate(task.createdDate)}</span>
+          </div>
+          {task.nextSteps && <div style={{ marginTop: 6, fontSize: 12, color: "#4338CA", background: "#EEF2FF", padding: "4px 10px", borderRadius: 6, display: "inline-block" }}>↳ Next: {task.nextSteps}</div>}
+          {task.blocker && <div style={{ marginTop: 4, fontSize: 12, color: "#DC2626", background: "#FEF2F2", padding: "4px 10px", borderRadius: 6, display: "inline-block" }}>⛔ {task.blocker}</div>}
+        </div>
+        {/* Quick status buttons */}
+        <div style={{ display: "flex", gap: 3, flexShrink: 0 }} onClick={e => e.stopPropagation()}>
+          {STATUSES.filter(s => s !== task.status).map(s => (
+            <button key={s} onClick={() => onStatusChange(s)} title={`Set → ${s}`} style={{ background: SM[s].bg, border: `1px solid ${SM[s].border}`, borderRadius: 8, padding: "5px 7px", cursor: "pointer", fontSize: 14, lineHeight: 1, transition: "all 0.15s" }}
+              onMouseEnter={e=>{e.target.style.transform="scale(1.15)"}} onMouseLeave={e=>{e.target.style.transform="scale(1)"}}>{SM[s].icon}</button>
+          ))}
+        </div>
+      </div>
+
+      {/* Expanded */}
+      {expanded && (
+        <div className="fade-in" style={{ marginTop: 12, paddingTop: 12, borderTop: "1px solid #F1F5F9" }} onClick={e => e.stopPropagation()}>
+          {task.notes && <div style={{ fontSize: 13, color: "#64748B", marginBottom: 8, background: "#F8FAFC", padding: "8px 12px", borderRadius: 8 }}>📝 {task.notes}</div>}
+          {task.history && task.history.length > 0 && (
+            <div style={{ marginBottom: 10 }}>
+              <div style={{ fontSize: 11, fontWeight: 600, color: "#94A3B8", textTransform: "uppercase", letterSpacing: "0.06em", marginBottom: 6 }}>Activity Log</div>
+              {task.history.slice().reverse().slice(0,10).map((h, i) => (
+                <div key={i} style={{ display: "flex", gap: 8, fontSize: 12, color: "#64748B", marginBottom: 3, paddingLeft: 8, borderLeft: "2px solid #E5E7EB" }}>
+                  <span style={{ color: "#94A3B8", fontFamily: "'JetBrains Mono',monospace", fontSize: 10, whiteSpace: "nowrap" }}>{fmtDate(h.date)} {h.time}</span>
+                  <span>→ {h.action}</span>
+                  {h.note && <span style={{ color: "#6366F1", fontStyle: "italic" }}>"{h.note}"</span>}
+                </div>
+              ))}
+            </div>
+          )}
+          <div style={{ display: "flex", gap: 6 }}>
+            <button onClick={onEdit} style={{...btnSecondary, fontSize: 12, padding: "6px 14px"}}>✏️ Edit</button>
+            <button onClick={onDelete} style={{...btnDanger, fontSize: 12, padding: "6px 14px"}}>🗑 Delete</button>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+/* ══════════════════════════════════════════════════════
+   MAIN APP
+   ══════════════════════════════════════════════════════ */
+function App() {
+  const [tasks, setTasks] = useState([]);
+  const [members, setMembers] = useState(DEFAULT_MEMBERS);
+  const [logs, setLogs] = useState([]);
+  const [loading, setLoading] = useState(true);
+  const [view, setView] = useState("dashboard");
+  const [rawInput, setRawInput] = useState("");
+  const [parsedPreview, setParsedPreview] = useState([]);
+  const [showAddForm, setShowAddForm] = useState(false);
+  const [editId, setEditId] = useState(null);
+  const [filterOwner, setFilterOwner] = useState("All");
+  const [filterStatus, setFilterStatus] = useState("Active");
+  const [toast, setToast] = useState(null);
+  const [newMember, setNewMember] = useState("");
+  const [historyDate, setHistoryDate] = useState("");
+  const [expandedCards, setExpandedCards] = useState(new Set());
+  const outputRef = useRef(null);
+
+  const showToast = (msg) => { setToast(msg); setTimeout(() => setToast(null), 2500); };
+
+  // ── LOAD ──
+  useEffect(() => {
+    const saved = storage.get("standup-v3");
+    if (saved) {
+      setTasks(saved.tasks || []);
+      setMembers(saved.members || DEFAULT_MEMBERS);
+      setLogs(saved.logs || []);
+    }
+    setLoading(false);
+  }, []);
+
+  // ── PERSIST ──
+  const persist = useCallback((t, m, l) => {
+    storage.set("standup-v3", { tasks: t, members: m, logs: l });
+  }, []);
+
+  const updateTasks = (t) => { setTasks(t); persist(t, members, logs); };
+  const updateMembers = (m) => { setMembers(m); persist(tasks, m, logs); };
+  const updateLogs = (l) => { setLogs(l); persist(tasks, members, l); };
+
+  // ── TASK OPS ──
+  const addTask = (data) => {
+    const t = { id: uid(), ...data, status: data.status || "Open", blocker: data.blocker || "", nextSteps: data.nextSteps || "", createdDate: toISO(), lastUpdated: toISO(), history: [{date:toISO(),time:fmtTime(),action:"Created",status:"Open"}] };
+    const n = [t, ...tasks]; updateTasks(n);
+  };
+
+  const modifyTask = (id, changes) => {
+    const updated = tasks.map(t => {
+      if (t.id !== id) return t;
+      const h = { date:toISO(), time:fmtTime(), action: changes.status && changes.status !== t.status ? `${t.status} → ${changes.status}` : "Updated", status: changes.status || t.status };
+      if (changes.nextSteps) h.note = changes.nextSteps;
+      return { ...t, ...changes, lastUpdated: toISO(), history: [...(t.history||[]), h] };
+    });
+    updateTasks(updated);
+  };
+
+  const removeTask = (id) => updateTasks(tasks.filter(t => t.id !== id));
+
+  // ── LOAD MOCK DATA ──
+  const loadMockData = () => {
+    if (confirm("This will load 10 sample tasks from 14 April 2026 (yesterday). Continue?")) {
+      updateTasks(MOCK_DATA);
+      showToast("✅ Mock data loaded — 10 tasks from yesterday");
+      setView("dashboard");
+    }
+  };
+
+  // ── PARSE ──
+  const handleParse = () => {
+    const parsed = parseMessyNotes(rawInput, [...members]);
+    const newNames = [...new Set(parsed.map(p=>p.owner).filter(o=>!members.includes(o)))];
+    if (newNames.length) { const m = [...members,...newNames]; updateMembers(m); }
+    setParsedPreview(parsed.map(p => ({...p, status: "Open", include: true})));
+  };
+
+  const importParsed = () => {
+    const toImport = parsedPreview.filter(p => p.include);
+    let newCount = 0, updateCount = 0;
+    const tasksCopy = [...tasks];
+    toImport.forEach(p => {
+      if (p.link) {
+        const existing = tasksCopy.find(t => t.link === p.link && t.status !== "Done");
+        if (existing) {
+          const h = {date:toISO(),time:fmtTime(),action:"Updated via import",status:existing.status};
+          if (p.title !== existing.title) h.note = p.title;
+          const idx = tasksCopy.findIndex(t => t.id === existing.id);
+          tasksCopy[idx] = {...existing, nextSteps: p.title !== existing.title ? p.title : existing.nextSteps, notes: p.notes || existing.notes, lastUpdated: toISO(), history: [...(existing.history||[]),h]};
+          updateCount++;
+          return;
+        }
+      }
+      tasksCopy.unshift({ id:uid(), title:p.title, owner:p.owner, link:p.link, notes:p.notes, status:p.status, blocker:"", nextSteps:"", createdDate:toISO(), lastUpdated:toISO(), history:[{date:toISO(),time:fmtTime(),action:"Created",status:p.status}] });
+      newCount++;
+    });
+    updateTasks(tasksCopy);
+    setParsedPreview([]); setRawInput(""); setView("dashboard");
+    showToast(`✅ ${newCount} new tasks added, ${updateCount} existing updated`);
+  };
+
+  // ── TEAMS MESSAGE ──
+  const teamsMessage = useMemo(() => {
+    const td = toISO();
+    const active = tasks.filter(t => t.status !== "Done");
+    const doneToday = tasks.filter(t => t.status === "Done" && t.lastUpdated === td);
+    const blocked = active.filter(t => t.status === "Blocked");
+    const grouped = {};
+    members.forEach(m => { grouped[m] = {carried:[],newToday:[],done:[]}; });
+    active.forEach(t => { if(!grouped[t.owner]) grouped[t.owner]={carried:[],newToday:[],done:[]}; if(t.createdDate===td) grouped[t.owner].newToday.push(t); else grouped[t.owner].carried.push(t); });
+    doneToday.forEach(t => { if(!grouped[t.owner]) grouped[t.owner]={carried:[],newToday:[],done:[]}; grouped[t.owner].done.push(t); });
+
+    let msg = `**📅 Daily Standup Update – ${fmtDate(td)}**\n━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━\n\n`;
+    msg += `📊 **Summary:** ${active.length} Active | ${active.filter(t=>t.createdDate===td).length} New Today | ${doneToday.length} Completed | ${blocked.length} Blocked\n\n`;
+
+    if (blocked.length) {
+      msg += `⛔ **BLOCKERS — Needs Attention**\n`;
+      blocked.forEach(t => { msg += `  • ${t.title}${t.blocker?" — _"+t.blocker+"_":""} (${t.owner})`; if(t.link) msg+=` [→ Ticket](${t.link})`; msg+=`\n`; });
+      msg += `\n`;
+    }
+    msg += `━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━\n\n`;
+
+    for (const member of members) {
+      const g = grouped[member]; if(!g) continue;
+      const total = g.carried.length + g.newToday.length + g.done.length; if(!total) continue;
+      msg += `**👤 ${member}**\n`;
+      g.carried.forEach(t => {
+        const age = daysAge(t.createdDate, td);
+        const ageTag = age > 3 ? ` ⏰ Day ${age}` : "";
+        msg += `  ${SM[t.status].icon} ${t.title} — _${SM[t.status].label}_${ageTag}`;
+        if(t.link) msg+=` [→ Ticket](${t.link})`;
+        if(t.nextSteps) msg+=`\n      ↳ _Next: ${t.nextSteps}_`;
+        msg+=`\n`;
+      });
+      g.newToday.forEach(t => { msg+=`  🆕 ${t.title} — _Assigned Today_`; if(t.link) msg+=` [→ Ticket](${t.link})`; if(t.notes) msg+=`\n      ↳ _${t.notes}_`; msg+=`\n`; });
+      g.done.forEach(t => { msg+=`  ✅ ~~${t.title}~~ — _Completed Today_`; if(t.link) msg+=` [→ Ticket](${t.link})`; msg+=`\n`; });
+      msg += `\n`;
+    }
+    msg += `━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━\n_Generated ${fmtTime()} · Standup Tracker_`;
+    return msg;
+  }, [tasks, members]);
+
+  const copyMessage = async () => {
+    try { await navigator.clipboard.writeText(teamsMessage); } catch { if(outputRef.current){outputRef.current.select();document.execCommand("copy");} }
+    const log = {date:toISO(),time:fmtTime(),message:teamsMessage,taskCount:tasks.filter(t=>t.status!=="Done").length};
+    const nl = [log, ...logs.filter(l=>l.date!==toISO())]; updateLogs(nl);
+    showToast("✅ Copied to clipboard & log saved!");
+  };
+
+  // ── FILTERS ──
+  const filtered = useMemo(() => tasks.filter(t => {
+    if (filterOwner !== "All" && t.owner !== filterOwner) return false;
+    if (filterStatus === "Active") return t.status !== "Done";
+    if (filterStatus !== "All") return t.status === filterStatus;
+    return true;
+  }), [tasks, filterOwner, filterStatus]);
+
+  const stats = useMemo(() => {
+    const s = {Open:0,"In Progress":0,Blocked:0,Done:0,aging:0};
+    tasks.forEach(t => { s[t.status]++; if(t.status!=="Done" && daysAge(t.createdDate,toISO())>3) s.aging++; });
+    return s;
+  }, [tasks]);
+
+  const toggleExpand = (id) => { const s = new Set(expandedCards); s.has(id)?s.delete(id):s.add(id); setExpandedCards(s); };
+  const historyLog = logs.find(l => l.date === historyDate);
+
+  if (loading) return <div style={{display:"flex",alignItems:"center",justifyContent:"center",height:"100vh",color:"#94A3B8",fontSize:15}}>Loading standup data...</div>;
+
+  /* ══════════════════════════════════════════════════════
+     RENDER
+     ══════════════════════════════════════════════════════ */
+  return (
+    <div style={{ minHeight: "100vh" }}>
+      {toast && <div className="toast">{toast}</div>}
+
+      {/* ── HEADER ── */}
+      <div style={{ background: "linear-gradient(135deg, #0F172A 0%, #1E293B 60%, #334155 100%)" }}>
+        <div style={{ maxWidth: 960, margin: "0 auto", padding: "20px 20px 0" }}>
+          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", flexWrap: "wrap", gap: 12, marginBottom: 14 }}>
+            <div>
+              <h1 style={{ fontSize: 22, fontWeight: 700, color: "#F8FAFC", letterSpacing: "-0.03em" }}>📋 Standup Tracker</h1>
+              <p style={{ marginTop: 4, fontSize: 13, color: "#94A3B8", fontWeight: 300 }}>{fmtDate(toISO())} · {tasks.length - stats.Done} active tasks · {members.length} developers</p>
+            </div>
+            <button onClick={loadMockData} style={{...btnSt, background: "rgba(255,255,255,0.1)", color: "#94A3B8", fontSize: 12, padding: "6px 14px"}} title="Load sample data to test">🧪 Load Mock Data</button>
+          </div>
+          <div style={{ display: "flex", gap: 2, overflowX: "auto", paddingBottom: 0 }}>
+            {[{key:"dashboard",label:"Dashboard",icon:"📊"},{key:"import",label:"Import Notes",icon:"⚡"},{key:"output",label:"Teams Output",icon:"📤"},{key:"history",label:"History",icon:"📅"},{key:"team",label:"Team",icon:"👥"}].map(v => (
+              <button key={v.key} onClick={()=>setView(v.key)} style={{ background: view===v.key?"#F7F8FC":"transparent", color: view===v.key?"#1A1D2E":"#94A3B8", borderRadius: "10px 10px 0 0", padding: "10px 16px", fontSize: 13, fontWeight: view===v.key?600:400, border: "none", cursor: "pointer", fontFamily: "inherit", transition: "all 0.2s", whiteSpace: "nowrap" }}>
+                {v.icon} {v.label}
+              </button>
+            ))}
+          </div>
+        </div>
+      </div>
+
+      <div style={{ maxWidth: 960, margin: "0 auto", padding: "24px 20px 48px" }}>
+
+        {/* ═══════ DASHBOARD ═══════ */}
+        {view === "dashboard" && (
+          <div className="fade-in">
+            {/* Stats */}
+            <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(120px, 1fr))", gap: 10, marginBottom: 20 }}>
+              {STATUSES.map(s => (
+                <div key={s} onClick={()=>setFilterStatus(filterStatus===s?"Active":s)} style={{ background: "#fff", borderRadius: 12, padding: "14px 16px", border: `1px solid ${filterStatus===s?SM[s].color:"#E5E7EB"}`, cursor: "pointer", transition: "all 0.2s", boxShadow: filterStatus===s?`0 0 0 3px ${SM[s].bg}`:"none" }}>
+                  <div style={{ fontSize: 26, fontWeight: 700, color: SM[s].color }}>{stats[s]}</div>
+                  <div style={{ fontSize: 12, color: "#64748B" }}>{SM[s].icon} {s}</div>
+                </div>
+              ))}
+              {stats.aging > 0 && <div style={{ background: "#FFFBEB", borderRadius: 12, padding: "14px 16px", border: "1px solid #FDE68A" }}><div style={{ fontSize: 26, fontWeight: 700, color: "#D97706" }}>{stats.aging}</div><div style={{ fontSize: 12, color: "#92400E" }}>⏰ Aging</div></div>}
+            </div>
+
+            {/* Controls */}
+            <div style={{ display: "flex", gap: 8, marginBottom: 16, flexWrap: "wrap", alignItems: "center" }}>
+              <button onClick={()=>setShowAddForm(!showAddForm)} style={btnPrimary}>+ Add Task</button>
+              <button onClick={()=>setView("import")} style={{...btnSt, background: "#F59E0B", color: "#fff"}}>⚡ Import Notes</button>
+              <div style={{flex:1}} />
+              <select value={filterOwner} onChange={e=>setFilterOwner(e.target.value)} style={selectSt}><option value="All">All Developers</option>{members.map(m=><option key={m}>{m}</option>)}</select>
+              <select value={filterStatus} onChange={e=>setFilterStatus(e.target.value)} style={selectSt}><option value="Active">Active</option><option value="All">All</option>{STATUSES.map(s=><option key={s}>{s}</option>)}</select>
+            </div>
+
+            {showAddForm && <div className="fade-in" style={{marginBottom:16}}><TaskForm members={members} onSubmit={d=>{addTask(d);setShowAddForm(false);showToast("✅ Task added");}} onCancel={()=>setShowAddForm(false)} /></div>}
+
+            {/* Tasks by owner */}
+            {members.filter(m=>filterOwner==="All"||m===filterOwner).map(member => {
+              const mt = filtered.filter(t=>t.owner===member);
+              if (!mt.length) return null;
+              return (
+                <div key={member} style={{ marginBottom: 24 }}>
+                  <div style={{ display: "flex", alignItems: "center", gap: 10, marginBottom: 10, paddingBottom: 8, borderBottom: "2px solid #E5E7EB" }}>
+                    <div style={{ width: 34, height: 34, borderRadius: "50%", background: `hsl(${member.charCodeAt(0)*7%360},50%,48%)`, display: "flex", alignItems: "center", justifyContent: "center", color: "#fff", fontSize: 14, fontWeight: 700 }}>{member.charAt(0)}</div>
+                    <div><div style={{ fontSize: 15, fontWeight: 700 }}>{member}</div><div style={{ fontSize: 11, color: "#94A3B8" }}>{mt.length} task{mt.length>1?"s":""}</div></div>
+                  </div>
+                  {mt.map(task => <TaskCard key={task.id} task={task} expanded={expandedCards.has(task.id)} onToggle={()=>toggleExpand(task.id)} editing={editId===task.id} onEdit={()=>setEditId(task.id)} onCancelEdit={()=>setEditId(null)} onUpdate={c=>{modifyTask(task.id,c);setEditId(null);showToast("✅ Task updated");}} onDelete={()=>{if(confirm("Delete?")){removeTask(task.id);showToast("🗑 Task deleted");}}} onStatusChange={s=>{modifyTask(task.id,{status:s});showToast(`${SM[s].icon} → ${s}`);}} members={members} />)}
+                </div>
+              );
+            })}
+
+            {filtered.length === 0 && (
+              <div style={{ textAlign: "center", padding: "60px 20px", color: "#94A3B8" }}>
+                <div style={{ fontSize: 48, marginBottom: 12 }}>📋</div>
+                <div style={{ fontSize: 16, fontWeight: 500, marginBottom: 8 }}>No tasks yet</div>
+                <div style={{ fontSize: 14, marginBottom: 16 }}>Start by loading mock data to see how the tracker works</div>
+                <button onClick={loadMockData} style={{...btnPrimary, padding: "12px 28px", fontSize: 15, animation: "pulse 2s infinite"}}>🧪 Load Mock Data (Yesterday's Tasks)</button>
+              </div>
+            )}
+          </div>
+        )}
+
+        {/* ═══════ IMPORT ═══════ */}
+        {view === "import" && (
+          <div className="fade-in">
+            <div style={{ background: "#fff", borderRadius: 16, border: "1px solid #E5E7EB", padding: 24, marginBottom: 20 }}>
+              <h2 style={{ fontSize: 18, fontWeight: 700, marginBottom: 4 }}>⚡ Import Standup Notes</h2>
+              <p style={{ fontSize: 13, color: "#64748B", marginBottom: 14 }}>Paste your raw messy notes. Auto-detects members, Bitrix24 links, task titles. Existing tasks (same link) get updated, not duplicated.</p>
+              <textarea value={rawInput} onChange={e=>setRawInput(e.target.value)} placeholder={"Aditya Gore  Sattva VAPT task\n\nFahad\n1- https://dhwaniris.bitrix24.in/.../57259/ - [HDFC] Bulk upload error\n2..- https://dhwaniris.bitrix24.in/.../57279/ - Raintree migration\n\nVikash Kumar\nPlease Provide an Update on Both tasks\n[BFS] UAT to Dataset Prod Migration"} style={{ width: "100%", minHeight: 200, padding: 16, borderRadius: 12, border: "2px solid #E5E7EB", fontSize: 13, fontFamily: "'JetBrains Mono',monospace", lineHeight: 1.7, resize: "vertical", background: "#FAFBFF", color: "#1A1D2E" }} />
+              <div style={{ display: "flex", gap: 8, marginTop: 14 }}>
+                <button onClick={handleParse} disabled={!rawInput.trim()} style={{...btnPrimary, opacity: rawInput.trim()?1:0.5, padding: "10px 24px", fontSize: 15}}>🔍 Parse Notes</button>
+                <button onClick={()=>{setRawInput("");setParsedPreview([]);}} style={btnSecondary}>Clear</button>
+              </div>
+            </div>
+
+            {parsedPreview.length > 0 && (
+              <div className="fade-in" style={{ background: "#fff", borderRadius: 16, border: "1px solid #E5E7EB", padding: 24 }}>
+                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 16, flexWrap: "wrap", gap: 10 }}>
+                  <h3 style={{ fontSize: 16, fontWeight: 700 }}>Parsed {parsedPreview.length} tasks — Review before importing</h3>
+                  <button onClick={importParsed} style={{...btnSuccess, padding: "10px 24px"}}>Import {parsedPreview.filter(p=>p.include).length} Tasks →</button>
+                </div>
+                {parsedPreview.map((p, i) => {
+                  const existingMatch = p.link && tasks.find(t => t.link === p.link && t.status !== "Done");
+                  return (
+                    <div key={i} className="slide-in" style={{ display: "flex", gap: 12, alignItems: "flex-start", padding: "12px 16px", borderRadius: 10, marginBottom: 8, background: p.include?(existingMatch?"#FFF7ED":"#F0FDF4"):"#F8FAFC", border: `1px solid ${p.include?(existingMatch?"#FDBA74":"#86EFAC"):"#E5E7EB"}`, opacity: p.include?1:0.4, transition: "all 0.2s" }}>
+                      <input type="checkbox" checked={p.include} onChange={()=>{const u=[...parsedPreview];u[i]={...u[i],include:!u[i].include};setParsedPreview(u);}} style={{ marginTop: 4, accentColor: "#4338CA", width: 16, height: 16 }} />
+                      <div style={{ flex: 1 }}>
+                        <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap", marginBottom: 4 }}>
+                          <span style={{ fontSize: 14, fontWeight: 600 }}>{p.title || "(No title)"}</span>
+                          {existingMatch && <span style={{ fontSize: 11, background: "#FFEDD5", color: "#C2410C", padding: "2px 8px", borderRadius: 100, fontWeight: 500 }}>🔄 Updates existing task</span>}
+                        </div>
+                        <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
+                          <span style={{ fontSize: 12, color: "#64748B" }}>👤 {p.owner}</span>
+                          {p.link && <span style={{ fontSize: 11, fontFamily: "'JetBrains Mono',monospace", background: "#EEF2FF", color: "#4338CA", padding: "2px 8px", borderRadius: 6, border: "1px solid #E0E7FF" }}>🔗 {shortLink(p.link)}</span>}
+                        </div>
+                        <div style={{ marginTop: 6, display: "flex", gap: 4 }}>
+                          {STATUSES.map(s => (
+                            <button key={s} onClick={()=>{const u=[...parsedPreview];u[i]={...u[i],status:s};setParsedPreview(u);}} style={{ fontSize: 11, padding: "3px 8px", borderRadius: 6, background: p.status===s?SM[s].bg:"#F8FAFC", color: p.status===s?SM[s].color:"#94A3B8", border: `1px solid ${p.status===s?SM[s].border:"#E5E7EB"}`, cursor: "pointer", fontWeight: p.status===s?600:400, fontFamily: "inherit" }}>{SM[s].icon} {s}</button>
+                          ))}
+                        </div>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+        )}
+
+        {/* ═══════ TEAMS OUTPUT ═══════ */}
+        {view === "output" && (
+          <div className="fade-in">
+            <div style={{ display: "flex", gap: 10, marginBottom: 20, flexWrap: "wrap", alignItems: "center" }}>
+              <button onClick={copyMessage} style={{...btnPrimary, padding: "14px 28px", fontSize: 16, fontWeight: 600, boxShadow: "0 4px 14px rgba(67,56,202,0.25)"}}>📋 Copy Teams Message</button>
+              <span style={{ fontSize: 13, color: "#94A3B8" }}>Paste directly into your Teams channel</span>
+            </div>
+            <div style={{ background: "#fff", borderRadius: 16, border: "1px solid #E5E7EB", padding: "28px 32px", boxShadow: "0 1px 3px rgba(0,0,0,0.04)" }}>
+              <div style={{ fontSize: 11, textTransform: "uppercase", letterSpacing: "0.08em", color: "#94A3B8", marginBottom: 16, fontWeight: 500 }}>Preview — How it looks in Teams</div>
+              <div style={{ fontFamily: "'Segoe UI','DM Sans',sans-serif", fontSize: 14, lineHeight: 1.8, whiteSpace: "pre-wrap", color: "#1A1D2E" }}>
+                {teamsMessage.split("\n").map((line, i) => {
+                  if (line.startsWith("**📅")) return <div key={i} style={{fontSize:18,fontWeight:700,marginBottom:2,color:"#0F172A"}}>{line.replace(/\*\*/g,"")}</div>;
+                  if (line.startsWith("━")) return <div key={i} style={{borderTop:"2px solid #E5E7EB",margin:"8px 0"}} />;
+                  if (line.startsWith("📊")) return <div key={i} style={{background:"#F0F9FF",padding:"8px 14px",borderRadius:8,fontSize:13,color:"#0369A1",margin:"6px 0"}}>{line.replace(/\*\*/g,"").replace(/_/g,"")}</div>;
+                  if (line.startsWith("⛔ **")) return <div key={i} style={{fontSize:14,fontWeight:700,color:"#DC2626",marginTop:6}}>{line.replace(/\*\*/g,"")}</div>;
+                  if (line.match(/^\*\*👤/)) return <div key={i} style={{fontSize:15,fontWeight:700,marginTop:14,marginBottom:2,color:"#0F172A",borderLeft:"3px solid #4338CA",paddingLeft:10}}>{line.replace(/\*\*/g,"")}</div>;
+                  if (line.trim().startsWith("↳")) return <div key={i} style={{paddingLeft:34,color:"#6366F1",fontSize:12.5,fontStyle:"italic"}}>{line.replace(/_/g,"")}</div>;
+                  if (line.startsWith("_")) return <div key={i} style={{fontSize:11,color:"#94A3B8",fontStyle:"italic",marginTop:4}}>{line.replace(/_/g,"")}</div>;
+                  if (line.trim().startsWith("•")) return <div key={i} style={{paddingLeft:16,color:"#475569",fontSize:13.5}}>{line.replace(/_/g,"")}</div>;
+                  if (line.trim()) return <div key={i} style={{paddingLeft:12,color:"#334155",fontSize:13.5}}>{line.replace(/_/g,"").replace(/~~/g,"")}</div>;
+                  return <div key={i} style={{height:4}} />;
+                })}
+              </div>
+            </div>
+            <details style={{ marginTop: 16 }}>
+              <summary style={{ fontSize: 13, color: "#64748B", cursor: "pointer" }}>Show raw text</summary>
+              <textarea ref={outputRef} value={teamsMessage} readOnly style={{ width: "100%", minHeight: 160, marginTop: 8, padding: 14, borderRadius: 10, border: "1px solid #E5E7EB", fontFamily: "'JetBrains Mono',monospace", fontSize: 12, color: "#475569", background: "#FAFBFF", resize: "vertical" }} />
+            </details>
+          </div>
+        )}
+
+        {/* ═══════ HISTORY ═══════ */}
+        {view === "history" && (
+          <div className="fade-in">
+            <div style={{ display: "flex", gap: 10, alignItems: "center", marginBottom: 20, flexWrap: "wrap" }}>
+              <span style={{ fontSize: 14, fontWeight: 600 }}>Standup Logs:</span>
+              {logs.length > 0 ? logs.map(l => (
+                <button key={l.date} onClick={()=>setHistoryDate(l.date)} style={{...btnSt, fontSize: 13, background: historyDate===l.date?"#4338CA":"#fff", color: historyDate===l.date?"#fff":"#475569", border: `1px solid ${historyDate===l.date?"#4338CA":"#E5E7EB"}`}}>{fmtDate(l.date)}</button>
+              )) : <span style={{fontSize:13,color:"#94A3B8"}}>No logs yet. Copy a Teams message to save a log.</span>}
+            </div>
+            {historyLog && (
+              <div style={{ background: "#fff", borderRadius: 16, border: "1px solid #E5E7EB", padding: 24 }}>
+                <div style={{ fontSize: 16, fontWeight: 700, marginBottom: 4 }}>📅 {fmtDate(historyLog.date)}</div>
+                <div style={{ fontSize: 12, color: "#94A3B8", marginBottom: 16 }}>Generated at {historyLog.time} · {historyLog.taskCount} active tasks</div>
+                <div style={{ fontFamily: "'JetBrains Mono',monospace", fontSize: 12.5, whiteSpace: "pre-wrap", background: "#FAFBFF", padding: 20, borderRadius: 10, border: "1px solid #E5E7EB", lineHeight: 1.7, color: "#334155" }}>{historyLog.message}</div>
+              </div>
+            )}
+          </div>
+        )}
+
+        {/* ═══════ TEAM ═══════ */}
+        {view === "team" && (
+          <div className="fade-in">
+            <div style={{ background: "#fff", borderRadius: 16, border: "1px solid #E5E7EB", padding: 24, marginBottom: 20 }}>
+              <h3 style={{ fontSize: 18, fontWeight: 700, marginBottom: 16 }}>👥 Team Members</h3>
+              <div style={{ display: "flex", gap: 8, marginBottom: 20 }}>
+                <input value={newMember} onChange={e=>setNewMember(e.target.value)} placeholder="Add new team member..." onKeyDown={e=>{if(e.key==="Enter"&&newMember.trim()){updateMembers([...members,newMember.trim()]);setNewMember("");showToast("👤 Member added");}}} style={{...inputSt, flex: 1}} />
+                <button onClick={()=>{if(newMember.trim()){updateMembers([...members,newMember.trim()]);setNewMember("");showToast("👤 Member added");}}} style={btnPrimary}>Add</button>
+              </div>
+              {members.map((m,i) => {
+                const active = tasks.filter(t=>t.owner===m&&t.status!=="Done").length;
+                const blocked = tasks.filter(t=>t.owner===m&&t.status==="Blocked").length;
+                return (
+                  <div key={m} style={{ display: "flex", alignItems: "center", gap: 12, padding: "12px 16px", borderRadius: 10, marginBottom: 6, background: "#FAFBFF", border: "1px solid #E5E7EB" }}>
+                    <div style={{ width: 36, height: 36, borderRadius: "50%", background: `hsl(${m.charCodeAt(0)*7%360},50%,48%)`, display: "flex", alignItems: "center", justifyContent: "center", color: "#fff", fontSize: 15, fontWeight: 700, flexShrink: 0 }}>{m.charAt(0)}</div>
+                    <div style={{flex:1}}><div style={{fontWeight:600,fontSize:14}}>{m}</div><div style={{fontSize:12,color:"#64748B"}}>{active} active{blocked>0?` · ${blocked} blocked`:""}</div></div>
+                    <button onClick={()=>{if(confirm(`Remove ${m}?`)){updateMembers(members.filter((_,j)=>j!==i));showToast("Removed");}}} style={{ background: "none", border: "none", cursor: "pointer", fontSize: 18, color: "#DC2626" }}>×</button>
+                  </div>
+                );
+              })}
+            </div>
+            <div style={{ background: "#FEF2F2", borderRadius: 12, border: "1px solid #FECACA", padding: 20 }}>
+              <h4 style={{ color: "#DC2626", fontSize: 14, fontWeight: 600, marginBottom: 10 }}>Danger Zone</h4>
+              <div style={{ display: "flex", gap: 8 }}>
+                <button onClick={()=>{if(confirm("Clear all tasks?")){updateTasks([]);showToast("🗑 Tasks cleared");}}} style={btnDanger}>🗑 Clear Tasks</button>
+                <button onClick={()=>{if(confirm("Reset EVERYTHING?")){updateTasks([]);updateLogs([]);showToast("💣 All data cleared");}}} style={{...btnSt, background: "#DC2626", color: "#fff"}}>💣 Reset All</button>
+              </div>
+            </div>
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
+
+ReactDOM.createRoot(document.getElementById("root")).render(<App />);
+</script>
+</body>
+</html>
